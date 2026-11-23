@@ -18,7 +18,7 @@ var topFolder=process.env.topFolder || "/Applications/Splunk/etc/apps/dap2_addon
 //Show default assignments (..var/log/splunk/dap2.log | grep args)
 console.log('default args [ dap_URL ]: ' + dap_URL);
 console.log('default args [ CD2ClientID ]: ' + CD2ClientID);
-console.log('default args [ CD2Secret ]: ' + CD2Secret);
+console.log('default args [ CD2Secret ]: (hidden)'); // 11/23/26 never log the secret
 console.log('default args [ sleepMilliseconds ]: ' + sleepMs);
 console.log('default args [ maxSimultaneousQueries ]: ' + maxSimultaneousQueries);
 console.log('default args [ topFolder ]: ' + topFolder);
@@ -48,7 +48,7 @@ args 7: /opt/splunk/etc/apps/dap2_addon_for_splunk/downloads/
 Shows received args from the node command (..var/log/splunk/dap2.log | grep args)
 */
 process.argv.forEach(function (val, index, array) {
-	console.log('args : '+ index +' : '+ val);
+	console.log('args : '+ index +' : '+ (index === 4 ? '(hidden)' : val)); // 11/23/26 args 4 is the CD2Secret
 });
 console.log('---end of args [Snapshots] ----- ');
 
@@ -70,7 +70,7 @@ process.argv.forEach(function (val, index, array) {
 });
 
 for (const key of Object.keys(argsDict)) { 
-	console.log('argsDict '+key+ ' : ' +argsDict[key]);
+	console.log('argsDict '+key+ ' : ' +(key === '4' ? '(hidden)' : argsDict[key])); // 11/23/26 key 4 is the CD2Secret
 };
 console.log('---end of argsDict [Snapshots] ----- ');
 
@@ -86,16 +86,18 @@ console.log('-args [ CD2ClientID ]: ' + argsDict[3]);
 CD2ClientID = argsDict[3];
 console.log('+args [ CD2ClientID ]: ' + CD2ClientID);
 
-console.log('-args [ CD2Secret ]: ' + argsDict[4]);
+console.log('-args [ CD2Secret ]: (hidden)');
 CD2Secret = argsDict[4];
-console.log('+args [ CD2Secret ]: ' + CD2Secret);
+console.log('+args [ CD2Secret ]: (hidden)');
 
+// 11/23/26 command line args are strings: numeric settings must be converted to numbers (a string maxSimultaneousQueries
+// made partitionArrayIntoGroups put ALL tables into a single group, so all table retrievals ran concurrently)
 console.log('-args [ sleepMilliseconds ]: ' + argsDict[5]);
-sleepMs = argsDict[5];
+sleepMs = Number(argsDict[5]) || 10000;
 console.log('+args [ sleepMilliseconds ]: ' + sleepMs);
 
 console.log('-args [ maxSimultaneousQueries ]: ' + argsDict[6]);
-maxSimultaneousQueries = argsDict[6];
+maxSimultaneousQueries = Number(argsDict[6]) || 10;
 console.log('+args [ maxSimultaneousQueries ]: ' + maxSimultaneousQueries);
 
 console.log('-args [ topFolder ]: ' + argsDict[7]);
@@ -110,7 +112,8 @@ console.log('---end of args assignment [Snapshots] ----- ');
 /* */
 
 
-const axios = require('axios').default;
+// 11/23/26 all DAP API requests now go through dapRequest (global rate-limit coordination across all table retrievals)
+const { dapRequest, describeError, logRateLimitSummary } = require('./dapClient')
 
 const Fs = require('fs')
 const path = require('path')
@@ -143,20 +146,7 @@ console.log("Top folder for file storage is: ", defaultTopFolder)
 
 var tableAttempts = {}
 
-// 12/02/25 new Backoff configuration for rate-limit (429) handling (exponential backoff with jitter)
-const backoffBaseMs = Number(process.env.backoffBaseMs || 30000); // base delay (ms), default 30s
-const backoffMaxMs = Number(process.env.backoffMaxMs || 180000); // cap (ms), default 3 minutes
-const backoffJitterRatio = Number(process.env.backoffJitterRatio || 0.2); // +/-20% jitter
-// 
-/* Helper function to compute exponential backoff delay with jitter using countdown attempts
-*/
-function computeBackoffDelayMs(initialAttempts, remainingAttempts) {
-  const attemptNumber = (initialAttempts - remainingAttempts) + 1; // 1..initialAttempts
-  const raw = Math.min(backoffBaseMs * Math.pow(2, attemptNumber - 1), backoffMaxMs);
-  const jitterSpan = Math.floor(raw * backoffJitterRatio);
-  const jitter = jitterSpan > 0 ? (Math.floor(Math.random() * (2 * jitterSpan + 1)) - jitterSpan) : 0; // [-span, +span]
-  return Math.max(0, raw + jitter);
-}
+// 11/23/26 the per-job backoff configuration for rate-limit (429) handling was replaced by the global handling in dapClient.js
 
 // ----- Instrumentation Setup (useful for debugging rate limit errors during job polling) -----
 // 12/2/25 UNCOMMENT AFTER TESTING const POLL_DEBUG_ENABLED = (process.env.POLL_DEBUG || '').toLowerCase() === 'true';
@@ -165,7 +155,6 @@ var POLL_DEBUG_ENABLED = true // 12/2/25 can be commented out after debugging/te
 const pollMetrics = {
   configLogged: false,
   jobs: Object.create(null),
-  rateLimitEvents: 0,
 };
 
 function dbg(...args) {
@@ -213,15 +202,8 @@ function recordPollEnd(jobId, status, startTime) {
   dbg(`Job ${jobId} poll #${job.polls} status=${status} duration=${duration} ms`);
 }
 
-function recordRateLimit(jobId, attemptNumber, plannedDelayMs) {
-  pollMetrics.rateLimitEvents += 1;
-  dbg(
-    `Job ${jobId} RATE LIMIT (429) attempt=${attemptNumber}, waiting ${plannedDelayMs} ms ` +
-    `totalRateLimitEvents=${pollMetrics.rateLimitEvents}`
-  );
-}
-
 function logGlobalSummary() {
+  logRateLimitSummary(); // 11/23/26 rate limit events are now recorded by dapClient.js
   if (!POLL_DEBUG_ENABLED) return;
   const totals = Object.values(pollMetrics.jobs).reduce(
     (acc, j) => {
@@ -232,7 +214,7 @@ function logGlobalSummary() {
     { jobs: 0, polls: 0 }
   );
   dbg(
-    `Global Summary: jobs=${totals.jobs}, totalPolls=${totals.polls}, rateLimitEvents=${pollMetrics.rateLimitEvents}`
+    `Global Summary: jobs=${totals.jobs}, totalPolls=${totals.polls}`
   );
 }
 // ----- Instrumentation Setup End) -----
@@ -253,15 +235,15 @@ const obtainAuth = async (authEndpoint, authData, complete) =>  {
 	let clientId = CD2ClientID
 	let clientSecret = CD2Secret
 	try {
-		const response =  await axios({
+		const response =  await dapRequest({
 			method: 'POST',
 			url: authEndpoint,
 			auth: { username: clientId, password: clientSecret}, // 5/5/23
-			data: querystring.stringify(authData), 
-			// 5/5/23 headers: {"Content-Type": "application/x-www-form-urlencoded", "Authorization": "Basic " + 
+			data: querystring.stringify(authData),
+			// 5/5/23 headers: {"Content-Type": "application/x-www-form-urlencoded", "Authorization": "Basic " +
 			// 5/5/23 process.env.CD2ApiKey} // 12/7/22
 			headers: {"Content-Type": "application/x-www-form-urlencoded"} // 5/5/23
-		})
+		}, "auth")
 		//console.log("Obtained response from Axios: ", response)
 		//console.log("Obtained response from Axios with .json form: ", response.json())
 		if (response && response.data && response.data.access_token) {
@@ -275,8 +257,7 @@ const obtainAuth = async (authEndpoint, authData, complete) =>  {
 			return complete ? response.data : response.data.access_token
 		}
 	} catch(error) {
-		console.log("Obtained error from Axios when requesting auth token: ", error)
-		console.error(error, error.stack)
+		console.log("Obtained error from Axios when requesting auth token: ", describeError(error))
 		return undefined
 	}
 }
@@ -345,22 +326,22 @@ const retrieveTable = async (table, format, authResponse, filter, since, until) 
 		let queryTableEndpoint = dap_URL + "/query/canvas/table/" + table + "/data" 
 		console.log("Table to be queried: " + table + " using settings: ", queryParams)
 		try {
-			const response = await axios( { method: 'POST', url: queryTableEndpoint, data: queryParams, headers: authHeaders})
+			const response = await dapRequest( { method: 'POST', url: queryTableEndpoint, data: queryParams, headers: authHeaders},
+				"query " + table)
 			if (response && response.data) {
-				console.log("Job " + response.data.id + " was successfully created for retrieval of " + table + " and has " + 
+				console.log("Job " + response.data.id + " was successfully created for retrieval of " + table + " and has " +
 						(response.data.objects ? response.data.objects.length : 'NO') + " objects associated to it")
 				return response.data
 			}
 		} catch (error) {
-			console.log("Obtained error from Axios when creating retrieval job for table: " + table, error)
-			console.error(error, error.stack)
+			console.log("Obtained error from Axios when creating retrieval job for table: " + table, describeError(error))
 			throw error
 		}
 	}
 }
 
 /** Monitors a (table retrieval) job which has already started running
- * <p> 12/2/25 Updated to use new pollJobWithRetrials function which handles rate limitation errors (429) with retrials </p>
+ * <p> 12/2/25 Updated to handle rate limitation errors (429) with retrials (11/23/26 now via pollJob/dapRequest) </p>
  * <p> Also updated to use the instrumentation functions for debugging polling issues </p>
  */
 const monitorJob = async (jobId, authResponse) => {
@@ -392,7 +373,7 @@ const monitorJob = async (jobId, authResponse) => {
 				authHeaders = { "x-instauth": jwt } ;
 				try {
 					// 11/25/25 let response = await axios( { method: 'GET', url: pollJobEndpoint, headers: authHeaders})
-					let response = await pollJobWithRetrials(jobId, authHeaders, 3); // 3 retrials for rate limit errors
+					let response = await pollJob(jobId, authHeaders); // 11/23/26 rate limit errors are retried by dapRequest
 					if (response && response.data) {
 						jobStatus = response.data.status;
 						
@@ -411,8 +392,7 @@ const monitorJob = async (jobId, authResponse) => {
 					// 11/25/25 console.log("Oops! Job may have failed!:", jobId)
 					dbg(`Job ${jobId} poll error: ${error.message}`); // 12/2/25 instrumentation
 					// Preserve existing behavior
-					console.log("Obtained error from Axios when polling job " + jobId + " status: ", error)
-					console.error(error, error.stack)
+					console.log("Obtained error from Axios when polling job " + jobId + " status: ", describeError(error))
 					throw error
 				}
 			}
@@ -423,61 +403,18 @@ const monitorJob = async (jobId, authResponse) => {
 }
 
 
-/* 12/2/25 Poll a job with retrials (accounts for rate limitation errors via an exponential backoff with jitter strategy)
+/* Polls a job's status once
+ * <p> 11/23/26 replaces pollJobWithRetrials: rate limitation errors (429) are now retried within dapRequest, which pauses
+ * ALL DAP requests (not just this job's) for the time given by the server's Retry-After header </p>
 */
-const pollJobWithRetrials = async (jobId, authHeaders, remainingAttempts, initialAttempts = remainingAttempts) => {
+const pollJob = async (jobId, authHeaders) => {
   const pollStart = Date.now();
   recordPollStart(jobId);
-
-  const pollJobEndpoint = pollJobEndpointBase + jobId;
-
-  try {
-    const response = await axios({
-      method: 'GET',
-      url: pollJobEndpoint,
-      headers: authHeaders
-    });
-
-    if (response && response.data) {
-      recordPollEnd(jobId, response.data.status, pollStart);
-      return response;
-    }
-
-  } catch (error) {
-    // Prefer axios error.response.status; fall back to message/stack text for Node 8
-    var status = (error && error.response && error.response.status) ? error.response.status : undefined;
-    var msgText = (error && error.message) ? String(error.message) : "";
-    var stackText = (error && error.stack) ? String(error.stack) : "";
-    var is429 = (status === 429) || (msgText.indexOf("429") >= 0) || (stackText.indexOf("429") >= 0);
-
-    if (is429 && remainingAttempts > 0) {
-      // Compute human-friendly attempt number and dynamic backoff
-      const attemptNumber = (initialAttempts - remainingAttempts) + 1;
-      const plannedDelayMs = computeBackoffDelayMs(initialAttempts, remainingAttempts);
-
-      console.log("Rate limitation error when polling job: " + jobId + " - will retry after a delay of " + plannedDelayMs + " ms...");
-      recordRateLimit(jobId, attemptNumber, plannedDelayMs);
-      if (await delay(plannedDelayMs)) {
-        return await pollJobWithRetrials(jobId, authHeaders, remainingAttempts - 1, initialAttempts);
-      }
-
-    } /* else if ((status === 500 || status === 502 || status === 503 || status === 504) && remainingAttempts > 0) {
-      // Optional: transient server errors get a shorter backoff using the same function but with reduced base via env if desired
-      const attemptNumber = (initialAttempts - remainingAttempts) + 1;
-      const plannedDelayMs = computeBackoffDelayMs(initialAttempts, remainingAttempts);
-      console.log("Transient server error (" + status + ") when polling job: " + jobId + " - will retry after " + plannedDelayMs + " ms...");
-      recordRateLimit(jobId, attemptNumber, plannedDelayMs);
-      await delay(plannedDelayMs);
-      return await pollJobWithRetrials(jobId, authHeaders, remainingAttempts - 1, initialAttempts);
-
-    } */ else {
-      console.log("Oops! Could NOT poll job after retrials!:", jobId);
-      console.log("Obtained error from Axios when polling job " + jobId, error);
-      console.error(error, error.stack);
-      dbg(`Job ${jobId} unrecoverable error msg=${msgText} status=${status}`);
-      throw error;
-    }
+  const response = await dapRequest({ method: 'GET', url: pollJobEndpointBase + jobId, headers: authHeaders }, "poll job " + jobId);
+  if (response && response.data) {
+    recordPollEnd(jobId, response.data.status, pollStart);
   }
+  return response;
 };
 
 
@@ -495,16 +432,15 @@ const retrieveObjectURLs = async (responseData, authResponse)=> {
 		console.log("Will now retrieve data for completed job: " + id + " which has ended at: " + at)
 		let endpointObjectsList = dap_URL + "/object/url"
 		try {
-			let response = await axios( { method: 'POST', url: endpointObjectsList, headers: authHeaders, 
-				data: objects})
+			let response = await dapRequest( { method: 'POST', url: endpointObjectsList, headers: authHeaders,
+				data: objects}, "object urls for job " + id)
 			if (response && response.data) {
 				console.log("Obtained object URLs response as follows: ", response.data)
 				return response.data.urls
 			}
 		} catch(error) {
 			console.log("Oops! Could NOT retrieve object URLs !:", responseData)
-			console.log("Obtained error from Axios when retrieving object URLs: ", error)
-			console.error(error, error.stack)
+			console.log("Obtained error from Axios when retrieving object URLs: ", describeError(error))
 			throw error
 		}
 	}
@@ -692,8 +628,8 @@ const retrieveCompleteTable = async(table, folderName, tableAttempts) => {
 		}
 	} catch (error) {
 		console.log("Catching uncaught exception within retrieveCompleteTable! - unable to retrieve: " + table + " at time: " + new Date())
-		console.error(error, error.stack)
-		return {error: error, table: table}
+		console.error(describeError(error))
+		return {error: describeError(error), table: table} // 11/23/26 avoid logging credentials in the request config later on
 	}
 }
 
@@ -842,7 +778,7 @@ const retrieveTableListing = async (authResponse) =>  {
 		let authHeaders = { "x-instauth": authToken } 
 		console.log("About to query for table listing...")
 		try {
-			const response = await axios( { method: 'GET', url: tableListingEndpoint, headers: authHeaders})
+			const response = await dapRequest( { method: 'GET', url: tableListingEndpoint, headers: authHeaders}, "table listing")
 			if (response && response.data) {
 				console.log("Obtained response to table listing: ", response.data)
 				//console.log("Will return: ", response.data.tables)
@@ -851,8 +787,7 @@ const retrieveTableListing = async (authResponse) =>  {
 				console.log("Warning! cannot interpret the response to the listing request!", response)
 			}
 		} catch (error) {
-			console.log("Obtained error from Axios when creating table listing job", error)
-			console.error(error, error.stack)
+			console.log("Obtained error from Axios when creating table listing job", describeError(error))
 			throw error
 		}
 	}
@@ -874,7 +809,7 @@ const retrieveTableSchema = async (table, authResponse) => {
 		let authHeaders = { "x-instauth": authToken } 
 		console.log("About to query for table schema for table: " , table)
 		try {
-			const response = await axios( { method: 'GET', url: tableSchemaEndpoint, headers: authHeaders})
+			const response = await dapRequest( { method: 'GET', url: tableSchemaEndpoint, headers: authHeaders}, "schema " + table)
 			if (response && response.data) {
 				console.log("Obtained response to table schema: ", response.data)
 				console.log("Will return: ", response.data.schema)
@@ -883,8 +818,7 @@ const retrieveTableSchema = async (table, authResponse) => {
 				console.log("Warning! cannot interpret the response to the table schema request for table: " + table + "!", response)
 			}
 		} catch (error) {
-			console.log("Obtained error from Axios when creating table listing job", error)
-			console.error(error, error.stack)
+			console.log("Obtained error from Axios when creating table listing job", describeError(error))
 			throw error
 		}
 	}
@@ -902,8 +836,7 @@ const retrieveAllTables = async (folderName) => {
 				return await retrieveTableSubset(allTables, folderName)
 			}
 		} catch (error) {
-			console.error(error, error.stack)
-			console.log("Error: Uncaught exception at the top script level - terminating full table retrieval script", error)
+			console.log("Error: Uncaught exception at the top script level - terminating full table retrieval script", describeError(error))
 		}
 	}
 }
@@ -925,6 +858,7 @@ const retrieveAllTablesWithRetrials = async (folderName, tableAttempts) => {
 						await delay(sleepMs)
 					} 
 					if (results && results.successes && results.failures) {// retrieval fully completed
+						allSuccesses = allSuccesses.concat(results.successes) // 11/23/26 also record successes of rounds with failures
 						if (results.failures.length > 0) {
 							console.log("Will retry retrieval of tables for those who have failed: ", results.failures)
 							let newSubset = []
@@ -942,7 +876,6 @@ const retrieveAllTablesWithRetrials = async (folderName, tableAttempts) => {
 							allTables = newSubset
 						} else {// we are done
 							allTables = []
-							allSuccesses = allSuccesses.concat(results.successes)
 						}
 					}
 				}
@@ -954,8 +887,7 @@ const retrieveAllTablesWithRetrials = async (folderName, tableAttempts) => {
 				logGlobalSummary() // 12/2/25 instrumentation
 			}
 		} catch (error) {
-			console.error(error, error.stack)
-			console.log("Error: Uncaught exception at the top script level - terminating full table retrieval script", error)
+			console.log("Error: Uncaught exception at the top script level - terminating full table retrieval script", describeError(error))
 		}
 	}
 }

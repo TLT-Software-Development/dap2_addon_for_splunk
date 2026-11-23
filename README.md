@@ -101,6 +101,25 @@ To see node.js CLI outputs, please check ../var/log/splunk/dap2.log file for Pyt
 
 The code that runs node.js is ../etc/apps/dap2_addon_for_splunk/dap2_input.py change section under collect_events function details if required. 
 
+#### Rate limits (429 Too Many Requests)
+
+All DAP API requests made by the node.js scripts go through bin/DAP-nodescripts-beta-main/dapClient.js, which coordinates them across all the tables being retrieved at the same time. When DAP answers with a 429 error, ALL requests are paused for the time given in the response's Retry-After header, and the request is then retried. Each pause is logged in dap2.log with a `[DAP RATE]` prefix, and a `DAP request summary` line is logged at the end of each run. The following optional settings can be added to bin/DAP-nodescripts-beta-main/.env:
+
+    - dap_maxConcurrentRequests = 3 (maximum number of DAP API requests in flight at any one time)
+    - dap_minRequestSpacingMs = 500 (minimum number of milliseconds between consecutive DAP API requests)
+    - dap_maxRateLimitRetries = 8 (number of times a rate-limited request is retried before giving up)
+    - dap_fallbackRetryAfterMs = 30000 (pause used, doubling on each retry, when a 429 comes without a Retry-After header)
+    - dap_maxRetryAfterMs = 300000 (upper limit for any single pause)
+    - RATE_LIMIT_DEBUG = true (logs each rate-limit pause)
+
+Note that this coordination happens within a single run of a script: avoid scheduling snapshot and incremental inputs so that they run at the same time.
+
+#### Tests
+
+The tests run the node.js scripts against a local mock DAP server (no requests are sent to DAP). From bin/DAP-nodescripts-beta-main, type:
+
+    npm test
+
 
 
 #### Note: This add-on is not Splunk supported. Please reach out to professional services if professional help is needed.
