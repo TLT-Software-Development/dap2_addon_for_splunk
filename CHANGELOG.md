@@ -1,0 +1,43 @@
+# Changelog
+
+## November 2026: rate-limit (429) fix and clearer logs
+
+The node.js scripts in `bin/DAP-nodescripts-beta-main` are kept in sync with
+[DAP-nodescripts-beta](https://github.com/pgoldweic/DAP-nodescripts-beta), whose CHANGELOG has more details.
+
+### Rate limits (Nov 23)
+- **Root cause of the 429 errors:** `dap2_input.py` passes every setting as a command line argument (i.e. as a string),
+  and the scripts compared `maxSimultaneousQueries` with `===` when grouping tables, so all tables ended up in a single
+  group and were retrieved at the same time. The scripts now convert `sleepMilliseconds` and `maxSimultaneousQueries` to
+  numbers.
+- **New `dapClient.js`:** every DAP API request goes through it. It limits the number of requests in flight across the
+  whole run (`dap_maxConcurrentRequests`, default 10, raised from 3 on Nov 25), spaces requests out, and when DAP answers
+  with a 429 it pauses ALL requests for the time given in the Retry-After header before retrying. Optional settings can
+  go in `bin/DAP-nodescripts-beta-main/.env` (see the README).
+- The client secret is no longer written to dap2.log, and errors are logged in a short form that never includes
+  credentials or auth tokens.
+
+### Logging (Nov 25)
+- **`dap2_input.py`:** the scripts' output (stdout and stderr, in the order written) now goes to dap2.log while each
+  script runs. Before, it was written all at once after the script ended (all of stdout, then all of stderr), so Splunk
+  could not tell when lines were written. dap2_input.log records when each run starts and its exit code. The separate
+  `node --version` line was dropped.
+- **New `runLog.js`:** every line in dap2.log starts with an ISO (UTC) timestamp, and each run is framed by
+  `=== <script> run START (pid, node version) ===` and `=== <script> run END (pid, exit code, duration) ===` lines.
+- The `DAP request summary` line names the run: `DAP request summary (incrementals run completed): ...` or
+  `(snapshots run completed)`.
+
+### Tests
+`npm test` in `bin/DAP-nodescripts-beta-main` runs the scripts against a local mock DAP server (no requests are sent to
+DAP). See the `test` folder.
+
+### Deployment status (Nov 26)
+- The deployed add-on now bundles its own node binary (Splunk no longer provides node), and its `dap2_input.py` was
+  restructured for that, so it differs from the one in this repository. The deployed add-on was first updated with the
+  Nov 23 changes. The Nov 25 changes were then applied to a copy of it: its `dap2_input.py` got the same logging change
+  as above (its bundled node code was left as is), and the node scripts, `dapClient.js` and `runLog.js` were replaced by
+  the versions in this repository. That copy was sent to the Splunk admin for deployment.
+- **To do:** update this repository from the deployed add-on (bundled node support), deciding what belongs in git (the
+  `local` folder may hold credentials, and the node binaries are large).
+- **Possible improvement:** pass the client secret to node through an environment variable instead of a command line
+  argument (other processes on the server can see command line arguments).
