@@ -107,7 +107,7 @@ The node.js output is written to dap2.log while each script runs. Every line sta
 
 All DAP API requests made by the node.js scripts go through bin/DAP-nodescripts-beta-main/dapClient.js, which coordinates them across all the tables being retrieved at the same time. When DAP answers with a 429 error, ALL requests are paused for the time given in the response's Retry-After header, and the request is then retried. Each pause is logged in dap2.log with a `[DAP RATE]` prefix, and a `DAP request summary` line is logged at the end of each run. The following optional settings can be added to bin/DAP-nodescripts-beta-main/.env:
 
-    - dap_maxConcurrentRequests = 3 (maximum number of DAP API requests in flight at any one time)
+    - dap_maxConcurrentRequests = 10 (maximum number of DAP API requests in flight at any one time)
     - dap_minRequestSpacingMs = 500 (minimum number of milliseconds between consecutive DAP API requests)
     - dap_maxRateLimitRetries = 8 (number of times a rate-limited request is retried before giving up)
     - dap_fallbackRetryAfterMs = 30000 (pause used, doubling on each retry, when a 429 comes without a Retry-After header)
