@@ -1,4 +1,5 @@
 require('dotenv').config({path: __dirname + '/.env'});
+require('./runLog').startRun('allSnapshots-beta.js') // 11/25/26 timestamps all log lines; logs run START/END lines
 
 var base_URL = process.env.dap_URL || "https://api-gateway.instructure.com"
 var dap_URL = base_URL + "/dap"
@@ -159,8 +160,7 @@ const pollMetrics = {
 
 function dbg(...args) {
   if (POLL_DEBUG_ENABLED) {
-    const ts = new Date().toISOString();
-    console.log(ts, '[POLL]', ...args);
+    console.log('[POLL]', ...args); // 11/25/26 timestamp now added by runLog.js
   }
 }
 
@@ -494,8 +494,7 @@ const downloadAllData = async (urls, table, at, folderName, schema_version) => {
 			}
 		} catch (error) {
 			// 11/25/25 console.log("Error creating download promise for object: " + objectId, error)
-			console.log("Error downloading file/s! for table: " + table, error)
-			console.error(error)
+			console.log("Error downloading file/s! for table: " + table, describeError(error)) // 11/25/26 short error form
 			// 9/11/23 now rethrowing
 			throw error
 		}
@@ -504,8 +503,7 @@ const downloadAllData = async (urls, table, at, folderName, schema_version) => {
 	try {
 		return await Promise.all(allPromises)
 	} catch (error) {
-		console.log("Error downloading file/s!", error)
-		console.error(error, error.stack)
+		console.log("Error downloading file/s!", describeError(error)) // 11/25/26 short error form
 		// 9/11/23 now rethrowing
 		throw error
 	}
@@ -540,8 +538,7 @@ async function downloadFile (url, targetFile) {
 	        })
 	      response.pipe(fileWriter)
 	    }).on('error', error => {
-	    	console.log("File download for url: " + url + " and target file: " + targetFile + " produced an error!", error)
-	    	console.error(error, error.stack)
+	    	console.log("File download for url: " + url + " and target file: " + targetFile + " produced an error!", describeError(error)) // 11/25/26 short error form
 	    	reject(error)
 	    })
 	  })
@@ -568,7 +565,7 @@ const retrieveCompleteTable = async(table, folderName, tableAttempts) => {
 	try {
 		tableAttempts[table] = tableAttempts[table] && tableAttempts[table] >=0 ? tableAttempts[table] + 1 : 1
 	} catch (error) {
-		console.error(error, error.stack)
+		console.error(describeError(error)) // 11/25/26 short error form
 		console.log("Error while trying to read attempts for table: " + table + "! Setting attempts to 1...")
 		tableAttempts[table] = 1
 	}
@@ -693,8 +690,7 @@ const retrieveTableSubset = async(tablesList, folderName, tableAttempts)=> {
 					
 				} 
 			} catch(error) {
-				console.log("Uncaught top level Error - terminating script!: ", error)
-				console.error(error, error.stack)
+				console.log("Uncaught top level Error - terminating script!: ", describeError(error)) // 11/25/26 short error form
 				continue
 			}
 		console.log("Partition retrieval iteration ends... should next retrieve group: ", promiseGroupIndex + 1)
@@ -758,7 +754,7 @@ const ensureDirExists = (name) => {
 		}
 	} catch(error) {
 		console.log("Oops, could not ensure existence of directory: ", name)
-		console.error(error, error.stack)
+		console.error(describeError(error)) // 11/25/26 short error form
 	}
 }
 

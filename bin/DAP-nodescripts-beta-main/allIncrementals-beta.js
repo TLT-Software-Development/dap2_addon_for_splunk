@@ -1,4 +1,5 @@
 require('dotenv').config({path: __dirname + '/.env'});
+require('./runLog').startRun('allIncrementals-beta.js') // 11/25/26 timestamps all log lines; logs run START/END lines
 
 var base_URL = process.env.dap_URL || "https://api-gateway.instructure.com"
 var dap_URL = base_URL + "/dap"
@@ -152,8 +153,7 @@ const pollMetrics = {
 
 function dbg(...args) {
   if (POLL_DEBUG_ENABLED) {
-    const ts = new Date().toISOString();
-    console.log(ts, '[POLL]', ...args);
+    console.log('[POLL]', ...args); // 11/25/26 timestamp now added by runLog.js
   }
 }
 
@@ -474,8 +474,7 @@ const downloadAllData = async (urls, table, at, folderName, schema_version) => {
 				}
 			}
 		} catch (error) {
-			console.log("Error creating download promise for object: " + objectId + " for table: " + table, error)
-			console.error(error, error.stack)
+			console.log("Error creating download promise for object: " + objectId + " for table: " + table, describeError(error)) // 11/25/26 short error form
 			throw error
 		}
 	}
@@ -484,8 +483,7 @@ const downloadAllData = async (urls, table, at, folderName, schema_version) => {
 	try {
 		return await Promise.all(allPromises)
 	} catch (error) {
-		console.log("Error downloading file/s! for table: " + table, error)
-		console.error(error, error.stack)
+		console.log("Error downloading file/s! for table: " + table, describeError(error)) // 11/25/26 short error form
 		throw error
 	}
 }
@@ -519,8 +517,7 @@ async function downloadFile (url, targetFile) {
 	        })
 	      response.pipe(fileWriter)
 	    }).on('error', error => {
-	    	console.log("File download for url: " + url + " and target file: " + targetFile + " produced an error!", error)
-	    	console.error(error, error.stack)
+	    	console.log("File download for url: " + url + " and target file: " + targetFile + " produced an error!", describeError(error)) // 11/25/26 short error form
 	    	reject(error)
 	    })
 	  })
@@ -697,8 +694,7 @@ const retrieveIncrementalTableSubset = async(tablesList, folderName, until)=> {
 				}
 			} catch (error) {
 				console.log("Uncaught top level Error while finding the most updated file for table: " + table + 
-						"- terminating incremental script!: ", error)
-				console.error(error, error.stack)
+						"- terminating incremental script!: ", describeError(error)) // 11/25/26 short error form
 			}
 			// promises holds all the table retrieval promises for this partition's group
 			try {
@@ -723,8 +719,7 @@ const retrieveIncrementalTableSubset = async(tablesList, folderName, until)=> {
 				}
 			} catch(error) {
 				// NOTE: this should never happen, as each retrieval does NOT throw exceptions
-				console.log("Uncaught top level Error - terminating incremental script!: ", error)
-				console.error(error, error.stack)
+				console.log("Uncaught top level Error - terminating incremental script!: ", describeError(error)) // 11/25/26 short error form
 				continue
 			}
 		console.log("group retrieval iteration ends... should next retrieve group: ", promiseGroupIndex + 1)
@@ -762,7 +757,7 @@ const ensureDirExists = (name) => {
 		}
 	} catch(error) {
 		console.log("Oops, could not ensure existence of directory: ", name)
-		console.error(error, error.stack)
+		console.error(describeError(error)) // 11/25/26 short error form
 	}
 }
 
@@ -876,7 +871,7 @@ const listFilesInDir = (path) => {
 		  return files
 		} catch (err) {
 		  console.log("Warning: could NOT list files in directory: ", path)
-		  console.error(err, err.stack)
+		  console.error(describeError(err)) // 11/25/26 short error form
 		}
 }
 

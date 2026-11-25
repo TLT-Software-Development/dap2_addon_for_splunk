@@ -101,6 +101,8 @@ To see node.js CLI outputs, please check ../var/log/splunk/dap2.log file for Pyt
 
 The code that runs node.js is ../etc/apps/dap2_addon_for_splunk/dap2_input.py change section under collect_events function details if required. 
 
+The node.js output is written to dap2.log while each script runs. Every line starts with its time (ISO format, UTC), and each run starts with a line such as `=== allIncrementals-beta.js run START (pid 1234, node v24.11.0) ===` and ends with a line such as `=== allIncrementals-beta.js run END (pid 1234, exit code 0, duration 00:42:10) ===`. dap2_input.log also records when each run starts and its exit code. Errors are logged in a short form, which never includes credentials or auth tokens.
+
 #### Rate limits (429 Too Many Requests)
 
 All DAP API requests made by the node.js scripts go through bin/DAP-nodescripts-beta-main/dapClient.js, which coordinates them across all the tables being retrieved at the same time. When DAP answers with a 429 error, ALL requests are paused for the time given in the response's Retry-After header, and the request is then retried. Each pause is logged in dap2.log with a `[DAP RATE]` prefix, and a `DAP request summary` line is logged at the end of each run. The following optional settings can be added to bin/DAP-nodescripts-beta-main/.env:

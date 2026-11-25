@@ -106,23 +106,17 @@ class ModInputDAP2_INPUT(base_mi.BaseModInput):
 
         try:
             #Run the node.js code.
-            result = subprocess.run(['node', file_path, dap_URL, CD2ClientID, CD2Secret, sleepMilliseconds, maxSimultaneousQueries, topFolder], capture_output=True, text=True)
-            with open(os.path.join(os.environ["SPLUNK_HOME"], "var", "log", "splunk", "dap2.log"), "a") as f_stdout:
-                f_stdout.write(result.stdout)
-                f_stdout.write(result.stderr)
-                helper.log_info("The '"+dap2_type+"' nodejs code is executed. Check dap2.log for details.")
+            #11/25/26 The script's output (stdout and stderr, in the order it is written) now goes to dap2.log while the
+            #script runs, instead of all at once (stdout first, then stderr) after it ends. The script itself logs its
+            #run START and END lines (including its node version), and timestamps each line.
+            helper.log_info("Starting the '"+dap2_type+"' nodejs code. Check dap2.log for details.")
+            with open(os.path.join(os.environ["SPLUNK_HOME"], "var", "log", "splunk", "dap2.log"), "a") as dap2_log:
+                result = subprocess.run(['node', file_path, dap_URL, CD2ClientID, CD2Secret, sleepMilliseconds, maxSimultaneousQueries, topFolder], stdout=dap2_log, stderr=subprocess.STDOUT)
+            helper.log_info("The '"+dap2_type+"' nodejs code ended with exit code "+str(result.returncode)+". Check dap2.log for details.")
         except FileNotFoundError:
             helper.log_error("Node.js is not installed or not found on your system.")
 
-        try:
-            #Version of the node.js code.
-            result = subprocess.run(['node', '--version'], capture_output=True, text=True)
-            with open(os.path.join(os.environ["SPLUNK_HOME"], "var", "log", "splunk", "dap2.log"), "a") as f_stdout:
-                f_stdout.write(result.stdout)
-                f_stdout.write(result.stderr)
-                helper.log_info("The 'node --version' code is executed. Check dap2.log for details.")
-        except FileNotFoundError:
-            helper.log_error("Node.js is not installed or not found on your system.")
+        #11/25/26 'node --version' is no longer logged separately: the script's START line includes it
 
         """node.js code implementation: END """    
         #ONLY EDIT node.js code implementation
