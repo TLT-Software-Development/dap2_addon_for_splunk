@@ -9,3 +9,20 @@ bin/DAP-nodescripts-beta-main/.env
 !.env.example
 !bin/DAP-nodescripts-beta-main/.env.example
 data/
+# Bundled Node.js binaries (too large for GitHub; see README "Bundled Node.js")
+linux_x86_64/
+linux_aarch64/
+windows_x86_64/
+
+# Created by Splunk on the server: settings, encrypted credentials, install metadata
+local/
+metadata/local.meta
+
+# Python and OS artifacts
+__pycache__/
+*.pyc
+.DS_Store
+
+# Eclipse project files
+.project
+.settings/

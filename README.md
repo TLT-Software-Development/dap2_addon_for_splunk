@@ -25,7 +25,7 @@ The Incrementals script includes logic for finding the most recent file/s retrie
 
 ### Requirements:
 
-Splunk Enterprise 8.1.x, 8.2.x, 9.0.x. (Splunk includes node 8.17.0 in the list of third-party credits for Splunk Enterprise. Splunk has been patching it consistently, but hasn't upgraded the version.)
+Splunk Enterprise 8.1.x, 8.2.x, 9.0.x or later. Since version 2.0.0 the add-on runs its node.js scripts with its own bundled Node.js binary (Splunk no longer provides node), so the add-on must be packaged with that binary (see "Bundled Node.js" below).
 
 Disk space for the data to download from the Canvas Data Access Platform 2 (DAP2).  (Data size may change depending on the Canvas data size.)
 
@@ -38,7 +38,17 @@ Please log in to Splunkbase then download the add-on from Splunkbase. If you don
 (Alternatively, you can use the “+ Find More Apps” section of Splunk Enterprise to find this add-on and install it.)
 
 
-Go to Manage Apps, and click Install app from file, then upload your “dap2_addon_for_splunk-1.X.X.tar.gz” file by clicking Choose file then Upload buttons.
+Go to Manage Apps, and click Install app from file, then upload your “dap2_addon_for_splunk-2.X.X.tar.gz” file by clicking Choose file then Upload buttons.
+
+#### Bundled Node.js
+
+`bin/dap2_input.py` runs the node.js scripts with the Node.js binary bundled in the add-on, picked by platform:
+
+    - Linux x86_64: linux_x86_64/bin/node
+    - Linux aarch64: linux_aarch64/bin/node
+    - Windows: windows_x86_64/bin/node.exe
+
+The binaries are not kept in this git repository (the Linux x86_64 one is about 126 MB, more than GitHub allows). Before packaging the add-on, download the Node.js release for each platform you need from https://nodejs.org/download/release/ and copy its `node` binary to the folder above. The add-on deployed at Northwestern bundles Node.js v24.19.0 for Linux x86_64 (the `bin/node` file of the `node-v24.19.0-linux-x64` release; the deployed binary's SHA-256 is `bc17c508ffeed0ec622934f9b7fa72f8e78da65350e63c3eceb56fa688aa5e12`). The node version in use is shown in each run's START line in dap2.log.
 
 
 
@@ -99,13 +109,13 @@ Please select App Context as DAP2 Add-on for Splunk. Review the configuration, t
 
 To see node.js CLI outputs, please check ../var/log/splunk/dap2.log file for Python logs please see ../var/log/splunk/dap2_input.log
 
-The code that runs node.js is ../etc/apps/dap2_addon_for_splunk/dap2_input.py change section under collect_events function details if required. 
+The code that runs node.js is ../etc/apps/dap2_addon_for_splunk/bin/dap2_input.py (function collect_events). If the bundled Node.js binary is missing or the platform is not supported, the error is logged in dap2_input.log.
 
 The node.js output is written to dap2.log while each script runs. Every line starts with its time (ISO format, UTC), and each run starts with a line such as `=== allIncrementals-beta.js run START (pid 1234, node v24.11.0) ===` and ends with a line such as `=== allIncrementals-beta.js run END (pid 1234, exit code 0, duration 00:42:10) ===`. dap2_input.log also records when each run starts and its exit code. Errors are logged in a short form, which never includes credentials or auth tokens.
 
 #### Rate limits (429 Too Many Requests)
 
-All DAP API requests made by the node.js scripts go through bin/DAP-nodescripts-beta-main/dapClient.js, which coordinates them across all the tables being retrieved at the same time. When DAP answers with a 429 error, ALL requests are paused for the time given in the response's Retry-After header, and the request is then retried. Each pause is logged in dap2.log with a `[DAP RATE]` prefix, and a `DAP request summary` line is logged at the end of each run. The following optional settings can be added to bin/DAP-nodescripts-beta-main/.env:
+All DAP API requests made by the node.js scripts go through bin/DAP-nodescripts-beta-main/dapClient.js, which coordinates them across all the tables being retrieved at the same time. When DAP answers with a 429 error, ALL requests are paused for the time given in the response's Retry-After header, and the request is then retried. Each pause is logged in dap2.log with a `[DAP RATE]` prefix, and a `DAP request summary` line is logged at the end of each run. The following optional settings can be added to bin/DAP-nodescripts-beta-main/.env (create it from .env.example; .env is not kept in git, and must never hold credentials, which come from the add-on's Inputs UI):
 
     - dap_maxConcurrentRequests = 10 (maximum number of DAP API requests in flight at any one time)
     - dap_minRequestSpacingMs = 500 (minimum number of milliseconds between consecutive DAP API requests)
