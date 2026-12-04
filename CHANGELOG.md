@@ -18,6 +18,16 @@ yet. After deploying, check in dap2.log that the first runs end with exit code 0
 `DAP request summary` line, and show no `Cannot find module` errors (which would mean node_modules was not copied
 completely).
 
+**Deployment status (Dec 4):** not deployed. Whether and when to deploy is still to be decided with the Splunk admin.
+Only `bin/DAP-nodescripts-beta-main/package.json`, `package-lock.json` and the whole `node_modules` folder change:
+send them as a single zip file (files sent one by one over Teams were renamed in November, e.g. `dapClient (1).js`, so
+the old scripts kept running). When deployed, move this entry under a release number and record the date.
+
+**Keeping the scripts in sync:** the node.js scripts are maintained in
+[DAP-nodescripts-beta](https://github.com/pgoldweic/DAP-nodescripts-beta). Their dependencies there are kept up to date
+by Dependabot pull requests merged on GitHub, so pull before pushing in either repository, and bring dependency changes
+over to this add-on afterwards.
+
 ## 2.0.0 (December 2026): bundled Node.js; this repository is now the Northwestern version
 
 Splunk no longer hosts the original add-on repository (splunk/dap2_addon_for_splunk). This repository
