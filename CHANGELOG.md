@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased (December 2026): dependency security updates (not deployed yet)
+
+The node.js scripts' dependencies (committed in `bin/DAP-nodescripts-beta-main/node_modules`) now match
+[DAP-nodescripts-beta](https://github.com/pgoldweic/DAP-nodescripts-beta):
+
+- axios 0.27.2 → 0.34.0 (`package.json` now pins `^0.34.0` instead of `*`), with form-data 4.0.0 → 4.0.6 and the small
+  helper packages they need.
+- follow-redirects 1.15.1 → 1.16.3 (GHSA-r4q5-vmmm-2653: older versions could forward custom authentication headers,
+  such as the DAP bearer token, to a different domain when following a redirect).
+- lodash 4.17.21 → 4.18.1, jws 3.2.2 → 3.2.3, jwa 1.4.1 → 1.4.2.
+
+All of them are plain JavaScript. The only native modules (bufferutil, utf-8-validate) are unchanged, ship N-API builds
+that work with any Node version, and are not loaded by the scripts. `npm audit` reports no vulnerabilities, and
+`npm test` passes on Node 22. Production runs the bundled Node v24 on Linux, where these packages have not been tested
+yet. After deploying, check in dap2.log that the first runs end with exit code 0 (END line), log their
+`DAP request summary` line, and show no `Cannot find module` errors (which would mean node_modules was not copied
+completely).
+
 ## 2.0.0 (December 2026): bundled Node.js; this repository is now the Northwestern version
 
 Splunk no longer hosts the original add-on repository (splunk/dap2_addon_for_splunk). This repository
